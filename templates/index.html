@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" data-theme="dark"> <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Black-Scholes Option Pricer</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+    <style>
+        body { padding-top: 2rem; }
+        .container { max-width: 1100px; }
+        .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 2rem; }
+        .result-grid dt { font-weight: bold; }
+        .result-grid dd { margin: 0; text-align: right; }
+        .price { font-size: 1.5rem; font-weight: bold; color: var(--pico-primary); }
+        .chart-container { margin-top: 2rem; }
+    </style>
+</head>
+<body>
+    <main class="container">
+        {% include 'nav.html' %}
+
+        <hgroup>
+            <h1>Black-Scholes Option Pricer 📈</h1>
+            <h2>Calculate the theoretical price of European options.</h2>
+        </hgroup>
+        
+        <div class="grid">
+            <div>
+                <article>
+                    <form method="POST">
+                        <label for="ticker">Stock Ticker</label>
+                        <input type="text" id="ticker" name="ticker" placeholder="e.g., AAPL" required>
+                        <label for="strike_price">Strike Price ($)</label>
+                        <input type="number" id="strike_price" name="strike_price" step="any" placeholder="e.g., 175.50" required>
+                        <label for="expiration_date">Expiration Date</label>
+                        <input type="date" id="expiration_date" name="expiration_date" required>
+                        <label for="risk_free_rate">Risk-Free Rate (%)</label>
+                        <input type="number" id="risk_free_rate" name="risk_free_rate" step="any" value="5.0" required>
+                        <button type="submit">Calculate Fair Price</button>
+                    </form>
+                </article>
+            </div>
+
+            <div>
+                {% if error %}
+                <article style="border-color: var(--pico-form-element-invalid-border-color);">
+                    <header><strong>Error</strong></header>
+                    <p style="color: var(--pico-form-element-invalid-active-border-color);">{{ error }}</p>
+                </article>
+                {% elif results %}
+                <article>
+                    <header><h3>Calculation for {{ results.ticker }}</h3></header>
+                    <div class="result-grid">
+                        <dt>Current Stock Price</dt><dd>{{ results.stock_price }}</dd>
+                        <dt>Strike Price</dt><dd>{{ results.strike_price }}</dd>
+                        <dt>Time to Expiration</dt><dd>{{ results.time_to_expiration }}</dd>
+                        <dt>Annualized Volatility</dt><dd>{{ results.volatility }}</dd>
+                        <dt>Risk-Free Rate</dt><dd>{{ results.risk_free_rate }}</dd>
+                    </div>
+                    <hr>
+                    <div class="grid">
+                        <div style="text-align: center;"><h4>Call Option Price</h4><p class="price">{{ results.call_price }}</p></div>
+                        <div style="text-align: center;"><h4>Put Option Price</h4><p class="price">{{ results.put_price }}</p></div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="stockChart"></canvas>
+                    </div>
+                </article>
+                {% else %}
+                <article><header><h3>Results</h3></header><p>Your calculation results and stock chart will appear here.</p></article>
+                {% endif %}
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    {% if results and results.chart_data %}
+    <script>
+        const chartData = {{ results.chart_data|tojson }};
+        if (chartData && Array.isArray(chartData) && chartData.length > 0) {
+            const ctx = document.getElementById('stockChart');
+            const borderColor = chartData[chartData.length - 1] >= chartData[0] ? 'rgb(25, 135, 84)' : 'rgb(220, 53, 69)';
+            const backgroundColor = chartData[chartData.length - 1] >= chartData[0] ? 'rgba(25, 135, 84, 0.1)' : 'rgba(220, 53, 69, 0.1)';
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: {{ results.chart_labels|tojson }},
+                    datasets: [{
+                        label: 'Closing Price',
+                        data: chartData,
+                        borderColor: borderColor,
+                        backgroundColor: backgroundColor,
+                        fill: true,
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { 
+                            beginAtZero: false,
+                            ticks: { color: 'rgba(255, 255, 255, 0.7)' },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                        },
+                        x: { 
+                            ticks: { maxTicksLimit: 8, color: 'rgba(255, 255, 255, 0.7)' },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+    {% endif %}
+</body>
+</html>

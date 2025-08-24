@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Market Overview</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+    <style>
+        body { padding-top: 2rem; }
+        .container { max-width: 1280px; }
+        .positive { color: var(--pico-color-green-400); }
+        .negative { color: var(--pico-color-red-400); }
+        td, th { vertical-align: middle; }
+        .stock-name { color: var(--pico-h6-color); font-weight: bold; }
+        .stock-symbol { font-size: 0.9em; color: var(--pico-secondary); }
+        .sortable { cursor: pointer; user-select: none; }
+        .sortable:hover { color: var(--pico-primary-hover); }
+        .sort-asc::after { content: " ▲"; }
+        .sort-desc::after { content: " ▼"; }
+        #market-table { display: none; }
+        table { font-size: 0.9rem; }
+        th, td { padding: 8px 12px; }
+    </style>
+</head>
+<body>
+    <main class="container">
+        {% include 'nav.html' %}
+        <hgroup>
+            <h1>Market Overview 🌍</h1>
+            <h2>Daily performance of major stocks and ETFs.</h2>
+        </hgroup>
+        
+        <input type="search" id="search-input" placeholder="Search by name or symbol...">
+        <article id="loader" aria-busy="true">Loading market data...</article>
+        <div id="error-container" style="display: none;"></div>
+
+        <figure id="market-table">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col" class="sortable" data-sort="name"><strong>Name</strong></th>
+                        <th scope="col" class="sortable sort-desc" data-sort="price" style="text-align: right;"><strong>Price ($)</strong></th>
+                        <th scope="col" class="sortable" data-sort="change" style="text-align: right;"><strong>Change</strong></th>
+                        <th scope="col" class="sortable" data-sort="percent_change" style="text-align: right;"><strong>% Change</strong></th>
+                        <th scope="col" style="text-align: center;"><strong>Last 7 Days</strong></th>
+                    </tr>
+                </thead>
+                <tbody id="market-table-body">
+                    </tbody>
+            </table>
+        </figure>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let stocksData = [];
+            const tableBody = document.getElementById('market-table-body');
+            const searchInput = document.getElementById('search-input');
+            const loader = document.getElementById('loader');
+            const tableFigure = document.getElementById('market-table');
+            const errorContainer = document.getElementById('error-container');
+            let currentSort = { key: 'price', order: 'desc' };
+
+            fetch('/api/market-data')
+                .then(response => response.ok ? response.json() : Promise.reject(response))
+                .then(data => {
+                    if (data.error) { throw new Error(data.error); }
+                    loader.style.display = 'none';
+                    tableFigure.style.display = 'block';
+                    stocksData = data;
+                    renderTable();
+                })
+                .catch(error => {
+                    loader.style.display = 'none';
+                    errorContainer.style.display = 'block';
+                    errorContainer.innerHTML = `<article style="border-color: var(--pico-form-element-invalid-border-color);"><p style="color: var(--pico-form-element-invalid-active-border-color);"><strong>Error:</strong> Could not load market data. Please try again later.</p></article>`;
+                    console.error('Fetch error:', error);
+                });
+
+            function getChartOptions(data, status) {
+                return {
+                    chart: { type: 'line', height: 40, sparkline: { enabled: true } },
+                    series: [{ data: data }],
+                    stroke: { width: 2, curve: 'smooth' },
+                    colors: [status === 'positive' ? '#37b24d' : '#f03e3e'],
+                    tooltip: { enabled: false }
+                };
+            }
+
+            function renderTable() {
+                const searchTerm = searchInput.value.toLowerCase();
+                const filteredData = stocksData.filter(stock => 
+                    stock.name.toLowerCase().includes(searchTerm) || 
+                    stock.symbol.toLowerCase().includes(searchTerm)
+                );
+                filteredData.sort((a, b) => {
+                    if (a[currentSort.key] < b[currentSort.key]) return currentSort.order === 'asc' ? -1 : 1;
+                    if (a[currentSort.key] > b[currentSort.key]) return currentSort.order === 'asc' ? 1 : -1;
+                    return 0;
+                });
+                tableBody.innerHTML = '';
+                filteredData.forEach(stock => {
+                    const row = document.createElement('tr');
+                    // Reverted Row HTML
+                    row.innerHTML = `
+                        <td>
+                            <div class="stock-name">${stock.name}</div>
+                            <div class="stock-symbol">${stock.symbol}</div>
+                        </td>
+                        <td style="text-align: right; font-weight: bold;">${stock.price.toFixed(2)}</td>
+                        <td class="${stock.status}" style="text-align: right;">${stock.change.toFixed(2)}</td>
+                        <td class="${stock.status}" style="text-align: right;">(${stock.percent_change.toFixed(2)}%)</td>
+                        <td><div id="chart-${stock.symbol}"></div></td>
+                    `;
+                    tableBody.appendChild(row);
+                    const chartOptions = getChartOptions(stock.sparkline, stock.status);
+                    const chart = new ApexCharts(document.querySelector(`#chart-${stock.symbol}`), chartOptions);
+                    chart.render();
+                });
+            }
+
+            searchInput.addEventListener('keyup', renderTable);
+            document.querySelectorAll('.sortable').forEach(header => {
+                header.addEventListener('click', () => {
+                    const sortKey = header.dataset.sort;
+                    document.querySelectorAll('.sortable').forEach(h => {
+                        if (h !== header) h.classList.remove('sort-asc', 'sort-desc');
+                    });
+                    if (currentSort.key === sortKey) {
+                        currentSort.order = currentSort.order === 'asc' ? 'desc' : 'asc';
+                        header.classList.toggle('sort-asc');
+                        header.classList.toggle('sort-desc');
+                    } else {
+                        currentSort.key = sortKey;
+                        currentSort.order = 'desc';
+                        header.classList.add('sort-desc');
+                    }
+                    renderTable();
+                });
+            });
+        });
+    </script>
+</body>
+</html>
